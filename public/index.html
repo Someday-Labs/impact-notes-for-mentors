@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Impact notes for mentors</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; color: #1d2330; }
+  .banner { background: #fff7e0; border: 1px solid #e6c85a; padding: .6rem .9rem; border-radius: 6px; }
+  form, .card { border: 1px solid #d5d9e0; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+  label { display: block; margin: .5rem 0 .2rem; font-weight: 600; }
+  input[type=text], input[type=date], textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .4rem; }
+  .row { display: flex; gap: 1rem; } .row > div { flex: 1; }
+  textarea { min-height: 7rem; } textarea.notes { min-height: 3.5rem; }
+  button { font: inherit; padding: .4rem .9rem; margin: .5rem .5rem 0 0; cursor: pointer; }
+  .cites li { font-size: 13px; } .status { color: #2a7a3b; font-size: 13px; }
+  h2 { margin: 0 0 .5rem; }
+</style>
+</head>
+<body>
+<h1>Impact notes for mentors</h1>
+<p class="banner">Drafts are a starting point for you to edit, not a verdict. Teammates should know this tool is being used to prepare notes about their work. Data shown is fixture data; nothing leaves this machine.</p>
+
+<form id="setup">
+  <label for="usernames">GitHub usernames (comma-separated)</label>
+  <input type="text" id="usernames">
+  <label for="repos">Repos (comma-separated, blank for all)</label>
+  <input type="text" id="repos">
+  <div class="row">
+    <div><label for="from">From</label><input type="date" id="from"></div>
+    <div><label for="to">To</label><input type="date" id="to"></div>
+  </div>
+  <button type="submit">Generate drafts</button>
+</form>
+<div id="cards"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const csv = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
+const put = (url, text) => fetch(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) });
+const post = (body) => fetch("/api/drafts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const query = (usernames) => ({ usernames, repos: csv($("repos").value), from: $("from").value, to: $("to").value });
+
+async function init() {
+  const d = await fetch("/api/people").then((r) => r.json());
+  $("usernames").value = d.people.map((p) => p.username).join(", ");
+  $("repos").value = d.repos.join(", ");
+  $("from").value = d.defaults.from;
+  $("to").value = d.defaults.to;
+}
+
+function render(draft, text) {
+  const u = draft.username;
+  const el = document.createElement("div");
+  el.className = "card";
+  el.innerHTML = `
+    <h2>${esc(draft.name)} <small>@${esc(u)}</small></h2>
+    <label>Your notes (saved locally, folded into the draft)</label>
+    <textarea class="notes"></textarea>
+    <button class="regen">Regenerate</button> <span class="status"></span>
+    <label>Draft (editable)</label>
+    <textarea class="draft"></textarea>
+    <button class="copy">Copy to clipboard</button>
+    <label>Citations</label>
+    <ul class="cites"></ul>`;
+  const notes = el.querySelector(".notes"), ta = el.querySelector(".draft"), st = el.querySelector(".status");
+  const cites = el.querySelector(".cites");
+  notes.value = draft.notes;
+  ta.value = text;
+  const setCites = (cs) => { cites.innerHTML = cs.map((c) => `<li><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.label)}</a></li>`).join(""); };
+  setCites(draft.citations);
+  const flash = (m) => { st.textContent = m; setTimeout(() => (st.textContent = ""), 2000); };
+  notes.addEventListener("change", async () => { await put(`/api/notes/${u}`, notes.value); flash("Notes saved"); });
+  ta.addEventListener("change", async () => { await put(`/api/edits/${u}`, ta.value); flash("Edit saved"); });
+  el.querySelector(".regen").addEventListener("click", async () => {
+    await put(`/api/notes/${u}`, notes.value);
+    const { drafts } = await post(query([u]));
+    ta.value = drafts[0].text;
+    setCites(drafts[0].citations);
+    await put(`/api/edits/${u}`, ta.value);
+    flash("Regenerated");
+  });
+  el.querySelector(".copy").addEventListener("click", async () => {
+    await navigator.clipboard.writeText(ta.value);
+    flash("Copied");
+  });
+  return el;
+}
+
+$("setup").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const { drafts } = await post({ ...query(csv($("usernames").value)), useSaved: true });
+  $("cards").replaceChildren(...drafts.map((d) => render(d, d.savedEdit ?? d.text)));
+});
+init();
+</script>
+</body>
+</html>
