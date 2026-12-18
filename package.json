@@ -1,0 +1,12 @@
+{
+  "name": "impact-notes-for-mentors",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local app that drafts cited, plain-language impact notes for mentees from fixture GitHub activity.",
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "engines": { "node": ">=22.18" }
+}
